@@ -1,0 +1,25 @@
+# Node dependencies
+node_modules/
+dist/
+.env
+
+# Python caching & DBs
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+local_store.json
+mindease.db
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor configurations
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
