@@ -1,5 +1,6 @@
 import re
 import random
+import httpx
 
 # ─────────────────────────────────────────────
 # MULTILINGUAL KNOWLEDGE BASE
@@ -530,7 +531,64 @@ def detect_intent(text: str) -> str:
                 return intent
     return "fallback"
 
-def generate_response(user_input: str, lang: str = "en") -> dict:
+def generate_gemini_response(user_input: str, lang: str = "en", api_key: str = None) -> str:
+    """Calls the Google Gemini API to generate an empathetic response in the target language"""
+    if not api_key or api_key == "your_gemini_api_key_here":
+        return None
+        
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    headers = {"Content-Type": "application/json"}
+    
+    lang_names = {
+        "en": "English",
+        "hi": "Hindi",
+        "kn": "Kannada",
+        "ta": "Tamil",
+        "te": "Telugu"
+    }
+    target_lang = lang_names.get(lang, "English")
+    
+    system_instruction = (
+        "You are MindEase, a compassionate, warm, and highly empathetic mental health counselor. "
+        "Your goal is to validate the user's emotions, show deep active listening, and offer gentle support. "
+        "Keep your responses conversational, supportive, and relatively concise (usually 2-4 sentences). Avoid long lists or bullet points. "
+        f"The user has selected the language: {target_lang}. You MUST reply entirely in {target_lang}. "
+        "If the user expresses thoughts of self-harm or suicide, reply with a short, compassionate message urging them to connect with immediate support, and remind them that they are not alone."
+    )
+    
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": user_input}
+                ]
+            }
+        ],
+        "systemInstruction": {
+            "parts": [
+                {"text": system_instruction}
+            ]
+        },
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 300
+        }
+    }
+    
+    try:
+        response = httpx.post(url, json=payload, headers=headers, timeout=10.0)
+        if response.status_code == 200:
+            data = response.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            return text
+        else:
+            print(f"Gemini API returned error code {response.status_code}: {response.text}")
+            return None
+    except Exception as e:
+        print(f"Exception calling Gemini API: {str(e)}")
+        return None
+
+def generate_response(user_input: str, lang: str = "en", api_key: str = None) -> dict:
     """Generates localized chatbot response, handles crisis intercepts, and performs sentiment logging"""
     user_input_clean = user_input.strip()
     
@@ -559,18 +617,22 @@ def generate_response(user_input: str, lang: str = "en") -> dict:
     # 2. General Intent Detection
     intent = detect_intent(user_input_clean)
     
-    # 3. Formulate Localized Response
-    response_text = ""
-    # If language matches and we have specific translated template
-    if lang in RESPONSES_BY_LANG and intent in RESPONSES_BY_LANG[lang]:
-        response_text = random.choice(RESPONSES_BY_LANG[lang][intent])
-    elif intent in KNOWLEDGE_BASE and KNOWLEDGE_BASE[intent].get("responses"):
-        # English templates
-        response_text = random.choice(KNOWLEDGE_BASE[intent]["responses"])
-    else:
-        # Fallback response
-        fallback_templates = RESPONSES_BY_LANG.get(lang, RESPONSES_BY_LANG["en"])["default"]
-        response_text = random.choice(fallback_templates)
+    # 3. Formulate Localized Response (Gemini API or Fallback)
+    response_text = None
+    if api_key and api_key != "your_gemini_api_key_here":
+        response_text = generate_gemini_response(user_input_clean, lang, api_key)
+        
+    if not response_text:
+        # Fallback to local regex-patterned templates if Gemini API fails or is not configured
+        if lang in RESPONSES_BY_LANG and intent in RESPONSES_BY_LANG[lang]:
+            response_text = random.choice(RESPONSES_BY_LANG[lang][intent])
+        elif intent in KNOWLEDGE_BASE and KNOWLEDGE_BASE[intent].get("responses"):
+            # English templates
+            response_text = random.choice(KNOWLEDGE_BASE[intent]["responses"])
+        else:
+            # Fallback response
+            fallback_templates = RESPONSES_BY_LANG.get(lang, RESPONSES_BY_LANG["en"])["default"]
+            response_text = random.choice(fallback_templates)
         
     # 4. Sentiment/Emotion analysis
     nlp_data = analyze_text_sentiment_and_emotion(user_input_clean)
@@ -585,3 +647,4 @@ def generate_response(user_input: str, lang: str = "en") -> dict:
         "emotional_intensity": nlp_data["emotional_intensity"],
         "crisis_level": 0
     }
+
